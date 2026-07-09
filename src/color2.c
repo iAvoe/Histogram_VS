@@ -169,8 +169,8 @@ static const VSFrame *VS_CC color2GetFrame(int n, int activationReason, void *in
                 int vval = srcp[V][x + y * src_stride[V]];
 
                 dstp[Y][src_width[Y] + uval + vval * dst_stride[Y]] = srcp[Y][(x << subW) + y * (src_stride[Y] << subH)];
-                dstp[U][src_width[U] + (uval >> subW) + (vval >> subW) * dst_stride[U]] = uval;
-                dstp[V][src_width[V] + (uval >> subW) + (vval >> subW) * dst_stride[V]] = vval;
+                dstp[U][src_width[U] + (uval >> subW) + (vval >> subH) * dst_stride[U]] = uval;
+                dstp[V][src_width[V] + (uval >> subW) + (vval >> subH) * dst_stride[V]] = vval;
             }
         }
 
@@ -206,8 +206,8 @@ void VS_CC color2Create(const VSMap *in, VSMap *out, void *userData, VSCore *cor
     d.node = vsapi->mapGetNode(in, "clip", 0, 0);
     d.vi = *vsapi->getVideoInfo(d.node);
 
-    if (!vsh_isConstantVideoFormat(&d.vi) || d.vi.format.sampleType != stInteger || d.vi.format.bitsPerSample != 8) {
-        vsapi->mapSetError(out, "Color2: only constant format 8bit integer input supported");
+    if (!vsh_isConstantVideoFormat(&d.vi) || d.vi.format.sampleType != stInteger || d.vi.format.bitsPerSample != 8 || d.vi.format.colorFamily != cfYUV) {
+        vsapi->mapSetError(out, "Color2: only constant format 8bit integer YUV input supported");
         vsapi->freeNode(d.node);
         return;
     }

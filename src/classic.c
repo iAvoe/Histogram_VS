@@ -95,7 +95,7 @@ static const VSFrame *VS_CC classicGetFrame(int n, int activationReason, void *i
                         int hist[256] = { 0 };
                         for (x = 0; x < w; x++) {
                             // Add (1 << (bps - 8 - 1)) for rounding.
-                            hist[(dstp16[x] + (1 << (bps - 8 - 1))) >> (bps - 8)] += 1;
+                            hist[MIN(255, (dstp16[x] + (1 << (bps - 8 - 1))) >> (bps - 8))] += 1;
                         }
                         for (x = 0; x < 256; x++) {
                             if (x < 16 || x == 124 || x > 235) {
@@ -156,6 +156,7 @@ void VS_CC classicCreate(const VSMap *in, VSMap *out, void *userData, VSCore *co
     const double K = log(0.5 / 219) / 255;
 
     d.exptab[0] = 16;
+    d.E167 = 0;
     int i;
     for (i = 1; i < 255; i++) {
         d.exptab[i] = (uint8_t)(16.5 + 219 * (1 - exp(i * K)));

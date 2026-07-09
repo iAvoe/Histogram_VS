@@ -70,7 +70,13 @@ static const VSFrame *VS_CC colorGetFrame(int n, int activationReason, void *ins
         }
 
         // Why not histUV[256][256] ?
-        int histUV[256 * 256] = { 0 };
+        int *histUV = (int *)calloc(256 * 256, sizeof(int));
+        if (!histUV) {
+            vsapi->setFilterError("Color: out of memory", frameCtx);
+            vsapi->freeFrame(dst);
+            vsapi->freeFrame(src);
+            return NULL;
+        }
 
         for (y = 0; y < src_height[U]; y++) {
             for (x = 0; x < src_width[U]; x++) {
@@ -92,6 +98,8 @@ static const VSFrame *VS_CC colorGetFrame(int n, int activationReason, void *ins
                 dstp[Y][src_width[Y] + y * dst_stride[Y] + x] = MIN(235, 16 + disp_val);
             }
         }
+
+        free(histUV);
 
         int subW = fi->subSamplingW;
         int subH = fi->subSamplingH;
@@ -140,8 +148,8 @@ void VS_CC colorCreate(const VSMap *in, VSMap *out, void *userData, VSCore *core
     d.node = vsapi->mapGetNode(in, "clip", 0, 0);
     d.vi = *vsapi->getVideoInfo(d.node);
 
-    if (!vsh_isConstantVideoFormat(&d.vi) || d.vi.format.sampleType != stInteger || d.vi.format.bitsPerSample != 8) {
-        vsapi->mapSetError(out, "Color: only constant format 8bit integer input supported");
+    if (!vsh_isConstantVideoFormat(&d.vi) || d.vi.format.sampleType != stInteger || d.vi.format.bitsPerSample != 8 || d.vi.format.colorFamily != cfYUV) {
+        vsapi->mapSetError(out, "Color: only constant format 8bit integer YUV input supported");
         vsapi->freeNode(d.node);
         return;
     }

@@ -86,7 +86,7 @@ static void drawYUV(uint8_t *dstp[3], const int src_width[3], const int src_heig
         maxval = MAX(hist[Y][i], maxval);
     }
 
-    float scale = 64.0f / maxval; // Why float?
+    float scale = 64.0f / MAX(maxval, 1); // Why float?
 
     for (x = 0; x < 256; x++) {
         float scaled_h = (float)hist[Y][x] * scale;
@@ -112,7 +112,7 @@ static void drawYUV(uint8_t *dstp[3], const int src_width[3], const int src_heig
         maxval = MAX(hist[U][i], maxval);
     }
 
-    scale = 64.0f / maxval;
+    scale = 64.0f / MAX(maxval, 1);
 
     for (x = 0; x < 256; x++) {
         float scaled_h = (float)hist[U][x] * scale;
@@ -133,7 +133,7 @@ static void drawYUV(uint8_t *dstp[3], const int src_width[3], const int src_heig
         maxval = MAX(hist[V][i], maxval);
     }
 
-    scale = 64.0f / maxval;
+    scale = 64.0f / MAX(maxval, 1);
 
     for (x = 0; x < 256; x++) {
         float scaled_h = (float)hist[V][x] * scale;
@@ -240,7 +240,7 @@ static void drawRGB(uint8_t *dstp[3], const int src_width[3], const int src_heig
             maxval = MAX(hist[plane][i], maxval);
         }
 
-        float scale = 64.0f / maxval; // Why float?
+        float scale = 64.0f / MAX(maxval, 1); // Why float?
 
         for (int x = 0; x < 256; x++) {
             float scaled_h = hist[plane][x] * scale;
