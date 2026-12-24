@@ -79,39 +79,17 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: Windows x64, os: windows-latest, platform: windows-x64, vstest: true }
-          # No VapourSynth wheel for Windows on ARM on PyPI: only the core test runs there.
-          - { name: Windows arm64, os: windows-11-arm, platform: windows-arm64, vstest: false }
-          - { name: Linux x86_64, os: ubuntu-latest, platform: linux-x86_64, vstest: true }
-          - { name: Linux aarch64, os: ubuntu-24.04-arm, platform: linux-aarch64, vstest: true }
-          - { name: macOS arm64, os: macos-latest, platform: macos-arm64, vstest: true }
+          - { name: Windows x64,   os: windows-latest,    platform: windows-x64,  vstest: true }
+          - { name: Windows arm64, os: windows-11-arm,    platform: windows-arm64, vstest: false }
+          - { name: Linux x86_64,  os: ubuntu-latest,     platform: linux-x86_64,  vstest: true }
+          - { name: Linux aarch64, os: ubuntu-24.04-arm,  platform: linux-aarch64, vstest: true }
+          - { name: macOS arm64,   os: macos-latest,      platform: macos-arm64,   vstest: true }
     steps:
       - uses: actions/checkout@v7
 
       - uses: actions/setup-python@v6
         with:
           python-version: '3.12'
-
-      - name: Install VapourSynth headers
-        shell: bash
-        run: |
-          vs_include=""
-          if python -m pip install --quiet --only-binary=:all: vapoursynth; then
-            vs_include=$(python - <<'PY'
-          import os, vapoursynth
-          print(os.path.join(os.path.dirname(vapoursynth.__file__), "include").replace("\\", "/"))
-          PY
-          )
-          fi
-          if [ -z "$vs_include" ] || [ ! -f "$vs_include/VapourSynth4.h" ]; then
-            echo "VapourSynth wheel unavailable, downloading headers from source..."
-            mkdir -p vs-headers
-            for header in VapourSynth4.h VSHelper4.h; do
-              curl -fsSL "https://raw.githubusercontent.com/vapoursynth/vapoursynth/R82/include/$header" -o "vs-headers/$header"
-            done
-            vs_include="$PWD/vs-headers"
-          fi
-          echo "VS_INCLUDE_DIR=$vs_include" >> "$GITHUB_ENV"
 
       # Scalar code against every SIMD level of the runner's CPU (host
       # independent, no VapourSynth runtime needed). Meson picks MSVC on
@@ -121,9 +99,9 @@ jobs:
         run: |
           python -m pip install meson ninja
           if [ "$RUNNER_OS" = "Windows" ]; then
-            meson setup build --vsenv -Dvs_include_dir="$VS_INCLUDE_DIR"
+            meson setup build --vsenv -Db_vscrt=mt
           else
-            meson setup build -Dvs_include_dir="$VS_INCLUDE_DIR"
+            meson setup build
           fi
           meson compile -C build
           meson test -C build --print-errorlogs
@@ -135,14 +113,17 @@ jobs:
         run: |
           python -m pip install --quiet numpy
           python -c "import vapoursynth" 2>/dev/null || python -m pip install --quiet --only-binary=:all: vapoursynth
+
           plugindir=$(python - <<'PY'
           import os, vapoursynth
           print(os.path.join(os.path.dirname(vapoursynth.__file__), "plugins"))
           PY
           )
+
           for f in build/histogram.dll build/libhistogram.so build/libhistogram.dylib; do
             if [ -f "$f" ]; then cp "$f" "$plugindir/"; fi
           done
+
           ls "$plugindir"
           python -m unittest discover -s tests -v
 
