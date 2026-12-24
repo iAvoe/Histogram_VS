@@ -23,3 +23,8 @@ missing
 src/.deps/
 src/.dirstamp
 src/.libs/
+Tweak_VS
+vapoursynth-histogam-master
+.git
+temp_release.yml
+build/

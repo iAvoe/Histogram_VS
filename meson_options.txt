@@ -1,0 +1,1 @@
+option('vs_include_dir', type: 'string', value: '', description: 'Path to directory containing VapourSynth4.h and VSHelper4.h')
