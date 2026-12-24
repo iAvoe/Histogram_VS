@@ -147,13 +147,11 @@ int HistLumaFloatRowNeon(const float *src, uint8_t *dst, int width, float scale,
         int32x4_t e1 = vcvtnq_s32_f32(v1);
         e0 = vbslq_s32(vcageq_f32(vabsq_f32(v0), vlimit), zero_int, e0);
         e1 = vbslq_s32(vcageq_f32(vabsq_f32(v1), vlimit), zero_int, e1);
-        /* Signed clamp in int32 space BEFORE reinterpret. Original code used
-           unsigned maxq_u32 which misbehaves for negative e0 (e.g. -1 becomes
-           0xFFFFFFFF → 65535 instead of 0). */
-        e0 = vminq_s32(vmaxq_s32(e0, zero_int), v65535_s);
-        e1 = vminq_s32(vmaxq_s32(e1, zero_int), v65535_s);
-        uint32x4_t p0 = vshlq_u32(vreinterpretq_u32_s32(e0), vshift);
-        uint32x4_t p1 = vshlq_u32(vreinterpretq_u32_s32(e1), vshift);
+        /* Unsigned clamp to match HistLumaFloatRowScalar:
+           (uint32_t)lrintf(v) then clamp to [0, 65535] — negative values
+           reinterpret to large u32 and land on 65535. */
+        uint32x4_t p0 = vshlq_u32(vminq_u32(vmaxq_u32(vreinterpretq_u32_s32(e0), zero), vmax), vshift);
+        uint32x4_t p1 = vshlq_u32(vminq_u32(vmaxq_u32(vreinterpretq_u32_s32(e1), zero), vmax), vshift);
         uint32x4_t out0, out1;
         if (sawtooth) {
             out0 = vandq_u32(p0, vmax);
