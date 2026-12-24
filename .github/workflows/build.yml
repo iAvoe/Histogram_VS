@@ -91,17 +91,60 @@ jobs:
         with:
           python-version: '3.12'
 
+      - name: Install VapourSynth headers
+        shell: bash
+        run: |
+          set -euo pipefail
+          vs_include=""
+          if python -m pip install --quiet --only-binary=:all: vapoursynth; then
+            vs_include=$(python - <<'PY'
+import os, vapoursynth
+print(os.path.join(os.path.dirname(vapoursynth.__file__), "include"))
+PY
+            )
+          fi
+          if [ -z "$vs_include" ] || [ ! -f "$vs_include/VapourSynth4.h" ]; then
+            echo "VapourSynth wheel unavailable, downloading headers from source..."
+            mkdir -p vs-headers
+            for header in VapourSynth4.h VSHelper4.h; do
+              curl -fsSL "https://raw.githubusercontent.com/vapoursynth/vapoursynth/R82/include/$header" -o "vs-headers/$header"
+            done
+            vs_include="$PWD/vs-headers"
+          fi
+          # git-bash 的 $PWD 是 /d/a/... 形式，cl/gcc 不认；转成 Windows 原生路径
+          if [ "$RUNNER_OS" = "Windows" ]; then
+            vs_include=$(cygpath -m "$vs_include")
+          fi
+          if [ ! -f "$vs_include/VapourSynth4.h" ]; then
+            echo "::error::VapourSynth4.h not found under '$vs_include'"
+            ls -la "$vs_include" || true
+            exit 1
+          fi
+          echo "VS_INCLUDE_DIR=$vs_include" >> "$GITHUB_ENV"
+          echo "[OK] VS_INCLUDE_DIR=$vs_include"
+
       # Scalar code against every SIMD level of the runner's CPU (host
       # independent, no VapourSynth runtime needed). Meson picks MSVC on
       # Windows via --vsenv: the MinGW DLL would need libstdc++/libgcc at load time.
       - name: Build and kernel test
         shell: bash
         run: |
+          set -euo pipefail
+          echo "VS_INCLUDE_DIR='$VS_INCLUDE_DIR'"
+          test -f "$VS_INCLUDE_DIR/VapourSynth4.h" || { echo "::error::header missing at $VS_INCLUDE_DIR"; exit 1; }
+
           python -m pip install meson ninja
+
           if [ "$RUNNER_OS" = "Windows" ]; then
-            meson setup build --vsenv -Db_vscrt=mt
+            # Fall back: MSVC may auto INCLUDE env. variables
+            echo "INCLUDE=$VS_INCLUDE_DIR;$INCLUDE" >> "$GITHUB_ENV"
+            export INCLUDE="$VS_INCLUDE_DIR;$INCLUDE"
+            meson setup build --vsenv -Db_vscrt=mt -Dvs_include_dir="$VS_INCLUDE_DIR"
           else
-            meson setup build
+            # Fall back: gcc/clang automatically finds CPATH
+            echo "CPATH=$VS_INCLUDE_DIR${CPATH:+:$CPATH}" >> "$GITHUB_ENV"
+            export CPATH="$VS_INCLUDE_DIR${CPATH:+:$CPATH}"
+            meson setup build -Dvs_include_dir="$VS_INCLUDE_DIR"
           fi
           meson compile -C build
           meson test -C build --print-errorlogs
