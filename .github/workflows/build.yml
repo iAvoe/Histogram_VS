@@ -3,15 +3,15 @@ name: Build
 on:
   push:
     branches: [master, main]
-    tags: ['v*']
+    tags: ["v*"]
   pull_request:
   workflow_dispatch:
     inputs:
       tag_name:
-        description: 'Semantic version tag to create release for (e.g. v2.2). !Remember to bump version in meson.build and CMakeLists.txt!'
+        description: "Semantic version tag to create release for (e.g. v2.2). !Remember to bump version in meson.build and CMakeLists.txt!"
         required: true
         type: string
-        default: 'v2.2'
+        default: "v2.2"
 
 jobs:
   prepare:
@@ -79,17 +79,42 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: Windows x64,   os: windows-latest,    platform: windows-x64,  vstest: true }
-          - { name: Windows arm64, os: windows-11-arm,    platform: windows-arm64, vstest: false }
-          - { name: Linux x86_64,  os: ubuntu-latest,     platform: linux-x86_64,  vstest: true }
-          - { name: Linux aarch64, os: ubuntu-24.04-arm,  platform: linux-aarch64, vstest: true }
-          - { name: macOS arm64,   os: macos-latest,      platform: macos-arm64,   vstest: true }
+          - {
+              name: Windows x64,
+              os: windows-latest,
+              platform: windows-x64,
+              vstest: true,
+            }
+          - {
+              name: Windows arm64,
+              os: windows-11-arm,
+              platform: windows-arm64,
+              vstest: false,
+            }
+          - {
+              name: Linux x86_64,
+              os: ubuntu-latest,
+              platform: linux-x86_64,
+              vstest: true,
+            }
+          - {
+              name: Linux aarch64,
+              os: ubuntu-24.04-arm,
+              platform: linux-aarch64,
+              vstest: true,
+            }
+          - {
+              name: macOS arm64,
+              os: macos-latest,
+              platform: macos-arm64,
+              vstest: true,
+            }
     steps:
       - uses: actions/checkout@v7
 
       - uses: actions/setup-python@v6
         with:
-          python-version: '3.12'
+          python-version: "3.12"
 
       - name: Install VapourSynth headers
         shell: bash
@@ -98,9 +123,9 @@ jobs:
           vs_include=""
           if python -m pip install --quiet --only-binary=:all: vapoursynth; then
             vs_include=$(python - <<'PY'
-import os, vapoursynth
-print(os.path.join(os.path.dirname(vapoursynth.__file__), "include"))
-PY
+            import os, vapoursynth
+            print(os.path.join(os.path.dirname(vapoursynth.__file__), "include"))
+            PY
             )
           fi
           if [ -z "$vs_include" ] || [ ! -f "$vs_include/VapourSynth4.h" ]; then
