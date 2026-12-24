@@ -126,11 +126,13 @@ jobs:
           fi
           if [ -z "$vs_include" ] || [ ! -f "$vs_include/VapourSynth4.h" ]; then
             echo "VapourSynth wheel unavailable, downloading headers from source..."
-            mkdir -p vs-headers
+            # Avoid donwload to source tree (vs-headers), meson rejects abs path include
+            vs_include="${RUNNER_TEMP:-/tmp}/vs-headers"
+            rm -rf "$vs_include"
+            mkdir -p "$vs_include"
             for header in VapourSynth4.h VSHelper4.h; do
-              curl -fsSL "https://raw.githubusercontent.com/vapoursynth/vapoursynth/R82/include/$header" -o "vs-headers/$header"
+              curl -fsSL "https://raw.githubusercontent.com/vapoursynth/vapoursynth/R82/include/$header" -o "$vs_include/$header"
             done
-            vs_include="$PWD/vs-headers"
           fi
           if [ "$RUNNER_OS" = "Windows" ]; then
             vs_include=$(cygpath -m "$vs_include")
@@ -162,7 +164,9 @@ jobs:
           else
             echo "CPATH=$VS_INCLUDE_DIR${CPATH:+:$CPATH}" >> "$GITHUB_ENV"
             export CPATH="$VS_INCLUDE_DIR${CPATH:+:$CPATH}"
-            meson setup build -Dvs_include_dir="$VS_INCLUDE_DIR"
+            # Note: meson.build fails when undetecting vapoursynth dependencies, and does not link libm
+            # lrintf then became undefined reference——need -lm (unlike MSVC)
+            meson setup build -Dvs_include_dir="$VS_INCLUDE_DIR" -Dc_link_args=-lm
           fi
           meson compile -C build
           meson test -C build --print-errorlogs
