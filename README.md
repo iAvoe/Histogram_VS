@@ -218,7 +218,7 @@ GitHub Actions builds and kernel-tests all five platforms, runs the plugin tests
 | `test/test_kernels.c`                                           | Kernel-vs-scalar bit-identity test for every SIMD level (host independent)                                                     |
 | `tests/test_hist.py`                                            | 31-case unittest suite against the installed VapourSynth core                                                                  |
 | `.github/workflows/build.yml`                                   | 5-platform CI matrix: build, kernel test, plugin test, zip artifacts, tagged releases                                          |
-| `test.vpy`                                                      | Demo script: resize + overlay a `Levels` scope onto a source clip (edit `SRC`)                                                 |
+| `overlay_example.vpy`                                           | Demo script: resize + overlay a `Levels` scope onto a source clip (edit `SRC`)                                                 |
 | `vapoursynth-histogram-master/`                                 | Upstream reference copy, not part of the build                                                                                 |
 
 ## Changelog
