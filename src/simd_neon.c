@@ -132,9 +132,7 @@ int HistLumaFloatRowNeon(const float *src, uint8_t *dst, int width, float scale,
     const float32x4_t vscale = vdupq_n_f32(scale);
     const float32x4_t voffset = vdupq_n_f32(offset);
     const float32x4_t v65535_f = vdupq_n_f32(65535.0f);
-    const float32x4_t vlimit = vdupq_n_f32(2147483648.0f); /* 2^31 */
-    const int32x4_t zero_int = vdupq_n_s32(0);
-    const int32x4_t v65535_s = vdupq_n_s32(65535);
+    const float32x4_t vzero_f = vdupq_n_f32(0.0f);
     const uint32x4_t vmax = vdupq_n_u32(65535u);
     const uint32x4_t vmod = vdupq_n_u32(65536u);
     const uint32x4_t zero = vdupq_n_u32(0);
@@ -143,15 +141,17 @@ int HistLumaFloatRowNeon(const float *src, uint8_t *dst, int width, float scale,
     for (; x + 8 <= width; x += 8) {
         float32x4_t v0 = vmulq_f32(vaddq_f32(vmulq_f32(vld1q_f32(src + x), vscale), voffset), v65535_f);
         float32x4_t v1 = vmulq_f32(vaddq_f32(vmulq_f32(vld1q_f32(src + x + 4), vscale), voffset), v65535_f);
+        /* Clamp float to [0, 65535] BEFORE conversion — matches scalar
+           CLAMP(float, 0, 65535) then lrintf. Handles +inf / -inf / huge /
+           NaN: ARM FMAX/FMIN return the non-NaN operand, so NaN -> 0 via
+           max(0) then min(65535). */
+        v0 = vminq_f32(vmaxq_f32(v0, vzero_f), v65535_f);
+        v1 = vminq_f32(vmaxq_f32(v1, vzero_f), v65535_f);
         int32x4_t e0 = vcvtnq_s32_f32(v0);
         int32x4_t e1 = vcvtnq_s32_f32(v1);
-        e0 = vbslq_s32(vcageq_f32(vabsq_f32(v0), vlimit), zero_int, e0);
-        e1 = vbslq_s32(vcageq_f32(vabsq_f32(v1), vlimit), zero_int, e1);
-        /* Unsigned clamp to match HistLumaFloatRowScalar:
-           (uint32_t)lrintf(v) then clamp to [0, 65535] — negative values
-           reinterpret to large u32 and land on 65535. */
-        uint32x4_t p0 = vshlq_u32(vminq_u32(vmaxq_u32(vreinterpretq_u32_s32(e0), zero), vmax), vshift);
-        uint32x4_t p1 = vshlq_u32(vminq_u32(vmaxq_u32(vreinterpretq_u32_s32(e1), zero), vmax), vshift);
+        /* e0, e1 are now guaranteed in [0, 65535]: no int clamp needed. */
+        uint32x4_t p0 = vshlq_u32(vreinterpretq_u32_s32(e0), vshift);
+        uint32x4_t p1 = vshlq_u32(vreinterpretq_u32_s32(e1), vshift);
         uint32x4_t out0, out1;
         if (sawtooth) {
             out0 = vandq_u32(p0, vmax);
@@ -162,7 +162,7 @@ int HistLumaFloatRowNeon(const float *src, uint8_t *dst, int width, float scale,
             out1 = vbslq_u32(vcgtq_u32(vandq_u32(p1, vmod), zero),
                              vsubq_u32(vmax, vandq_u32(p1, vmax)), vandq_u32(p1, vmax));
         }
-        out0 = vshrq_n_u32(out0, 8);   /* constant 8, _n_ fine on MSVC */
+        out0 = vshrq_n_u32(out0, 8);
         out1 = vshrq_n_u32(out1, 8);
         vst1_u8(dst + x, vqmovun_s16(vcombine_s16(
             vqmovn_s32(vreinterpretq_s32_u32(out0)),
