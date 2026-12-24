@@ -44,10 +44,12 @@ if cpu == 'x86_64' or cpu == 'x86'
     c_args: msvc ? ['/arch:AVX2'] : ['-mavx2'],
     gnu_symbol_visibility: 'hidden')
 elif cpu == 'aarch64'
-  # NEON is baseline on AArch64: no extra flags needed.
-  simd_libs += static_library('hist_neon', 'src/simd_neon.c',
-    include_directories: incs,
-    gnu_symbol_visibility: 'hidden')
+  if not msvc
+    # NEON is baseline on AArch64: no extra flags needed.
+    simd_libs += static_library('hist_neon', 'src/simd_neon.c',
+      include_directories: incs,
+      gnu_symbol_visibility: 'hidden')
+  endif
 endif
 
 core = static_library('hist_core', 'src/simd.c',

@@ -124,7 +124,7 @@ int HistCpuLevel(void) {
 const HistKernels *HistKernelsSse2(void) { return &kSse2; }
 const HistKernels *HistKernelsAvx2(void) { return &kAvx2; }
 
-#elif defined(__aarch64__) || defined(_M_ARM64)
+#elif defined(__aarch64__) || HIST_HAVE_NEON
 
 /* NEON is baseline on AArch64: no runtime check needed. */
 static const HistKernels kNeon = {"NEON", HistToU8RowNeon, HistFloatToU8RowNeon,

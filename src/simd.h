@@ -106,7 +106,16 @@ int HistLutMaxRowAvx2(const uint32_t *counts, const uint8_t *lut, uint8_t *dst,
                       int width, uint8_t bg);
 #endif
 
-#if defined(__aarch64__) || defined(_M_ARM64)
+/* NEON kernels are enabled on GCC/Clang AArch64 only.
+   MSVC ARM64 lacks several register-shift intrinsics (vshrq_u16 etc.),
+   so it falls back to the scalar path. */
+#if (defined(__aarch64__) || HIST_HAVE_NEON) && !defined(_MSC_VER)
+#define HIST_HAVE_NEON 1
+#else
+#define HIST_HAVE_NEON 0
+#endif
+
+#if HIST_HAVE_NEON
 int HistToU8RowNeon(const uint16_t *src, uint8_t *dst, int width, int bps);
 int HistFloatToU8RowNeon(const float *src, uint8_t *dst, int width, float mul, float add);
 int HistScaleU8RowNeon(const uint8_t *src, uint16_t *dst, int width, int bps);

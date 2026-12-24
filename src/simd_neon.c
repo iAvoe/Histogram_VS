@@ -1,11 +1,11 @@
 /* vapoursynth-histogram - NEON row kernels (AArch64; NEON is baseline, no
    extra flags needed). See simd.h for the contract. */
 
-#if defined(__aarch64__) || defined(_M_ARM64)
+#include "simd.h"
+
+#if defined(__aarch64__) || HIST_HAVE_NEON
 
 #include <arm_neon.h>
-
-#include "simd.h"
 
 int HistToU8RowNeon(const uint16_t *src, uint8_t *dst, int width, int bps) {
     int x = 0;
