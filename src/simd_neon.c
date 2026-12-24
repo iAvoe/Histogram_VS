@@ -12,10 +12,11 @@ int HistToU8RowNeon(const uint16_t *src, uint8_t *dst, int width, int bps) {
     if (bps > 8) {
         const int shift = bps - 8;
         const uint16x8_t rnd = vdupq_n_u16((uint16_t)(1 << (shift - 1)));
-        /* runtime shift: MSVC rejects _n_ with non-constant; VUSHR reg form works */
-        const int16x8_t vshift = vdupq_n_s16((int16_t)shift);
+        /* NEON has no vshrq_u16 register variant; arithmetic/logical right
+           shift is vshlq_u16 with a negative signed shift amount. */
+        const int16x8_t vnegshift = vdupq_n_s16((int16_t)(-shift));
         for (; x + 8 <= width; x += 8) {
-            uint16x8_t v = vshrq_u16(vqaddq_u16(vld1q_u16(src + x), rnd), vshift);
+            uint16x8_t v = vshlq_u16(vqaddq_u16(vld1q_u16(src + x), rnd), vnegshift);
             vst1_u8(dst + x, vqmovun_s16(vreinterpretq_s16_u16(v)));
         }
     } else {
