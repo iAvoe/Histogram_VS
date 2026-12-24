@@ -180,12 +180,12 @@ jobs:
           python -m pip install --quiet numpy
           python -c "import vapoursynth" 2>/dev/null || python -m pip install --quiet --only-binary=:all: vapoursynth
           plugindir=$(python -c "import os, vapoursynth; print(os.path.join(os.path.dirname(vapoursynth.__file__), 'plugins'))")
+          mkdir -p "$plugindir"
           echo "plugindir=$plugindir"
-          test -d "$plugindir" || { echo "::error::plugin dir missing: $plugindir"; exit 1; }
           for f in build/histogram.dll build/libhistogram.so build/libhistogram.dylib; do
             if [ -f "$f" ]; then cp "$f" "$plugindir/"; fi
           done
-          ls "$plugindir"
+          ls -la "$plugindir"
           python -m unittest discover -s tests -v
 
       - name: Package plugin binary
