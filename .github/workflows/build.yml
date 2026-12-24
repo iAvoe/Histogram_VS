@@ -122,11 +122,7 @@ jobs:
           set -euo pipefail
           vs_include=""
           if python -m pip install --quiet --only-binary=:all: vapoursynth; then
-            vs_include=$(python - <<'PY'
-            import os, vapoursynth
-            print(os.path.join(os.path.dirname(vapoursynth.__file__), "include"))
-            PY
-            )
+            vs_include=$(python -c "import os, vapoursynth; print(os.path.join(os.path.dirname(vapoursynth.__file__), 'include'))")
           fi
           if [ -z "$vs_include" ] || [ ! -f "$vs_include/VapourSynth4.h" ]; then
             echo "VapourSynth wheel unavailable, downloading headers from source..."
@@ -136,7 +132,6 @@ jobs:
             done
             vs_include="$PWD/vs-headers"
           fi
-          # git-bash 的 $PWD 是 /d/a/... 形式，cl/gcc 不认；转成 Windows 原生路径
           if [ "$RUNNER_OS" = "Windows" ]; then
             vs_include=$(cygpath -m "$vs_include")
           fi
@@ -161,12 +156,10 @@ jobs:
           python -m pip install meson ninja
 
           if [ "$RUNNER_OS" = "Windows" ]; then
-            # Fall back: MSVC may auto INCLUDE env. variables
-            echo "INCLUDE=$VS_INCLUDE_DIR;$INCLUDE" >> "$GITHUB_ENV"
-            export INCLUDE="$VS_INCLUDE_DIR;$INCLUDE"
+            echo "INCLUDE=$VS_INCLUDE_DIR;${INCLUDE:-}" >> "$GITHUB_ENV"
+            export INCLUDE="$VS_INCLUDE_DIR;${INCLUDE:-}"
             meson setup build --vsenv -Db_vscrt=mt -Dvs_include_dir="$VS_INCLUDE_DIR"
           else
-            # Fall back: gcc/clang automatically finds CPATH
             echo "CPATH=$VS_INCLUDE_DIR${CPATH:+:$CPATH}" >> "$GITHUB_ENV"
             export CPATH="$VS_INCLUDE_DIR${CPATH:+:$CPATH}"
             meson setup build -Dvs_include_dir="$VS_INCLUDE_DIR"
@@ -179,19 +172,15 @@ jobs:
         if: matrix.vstest
         shell: bash
         run: |
+          set -euo pipefail
           python -m pip install --quiet numpy
           python -c "import vapoursynth" 2>/dev/null || python -m pip install --quiet --only-binary=:all: vapoursynth
-
-          plugindir=$(python - <<'PY'
-          import os, vapoursynth
-          print(os.path.join(os.path.dirname(vapoursynth.__file__), "plugins"))
-          PY
-          )
-
+          plugindir=$(python -c "import os, vapoursynth; print(os.path.join(os.path.dirname(vapoursynth.__file__), 'plugins'))")
+          echo "plugindir=$plugindir"
+          test -d "$plugindir" || { echo "::error::plugin dir missing: $plugindir"; exit 1; }
           for f in build/histogram.dll build/libhistogram.so build/libhistogram.dylib; do
             if [ -f "$f" ]; then cp "$f" "$plugindir/"; fi
           done
-
           ls "$plugindir"
           python -m unittest discover -s tests -v
 
