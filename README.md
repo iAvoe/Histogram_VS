@@ -20,7 +20,7 @@ This project is built on top of [dubhatervapoursynth/vapoursynth-histogram](http
 
 ```python
 core.hist.Classic(clip)
-core.hist.Levels(clip, factor=100.0, log=0, ticks=0)
+core.hist.Levels(clip, factor=100.0, log=0, ticks=0, rangebars=0)
 core.hist.Color(clip, log=0)
 core.hist.Color2(clip, log=0)
 core.hist.Luma(clip, shift=4, sawtooth=0)
@@ -33,6 +33,7 @@ core.hist.Waveform(clip, gain=1.0, dynamic=1, zones=1)
 | `factor`   | float | `100.0` | 0–100 | `Levels` only             |
 | `log`      | int   | `0`     | 0–1   | `Levels`/`Color`/`Color2` |
 | `ticks`    | int   | `0`     | >=0   | `Levels` only             |
+| `rangebars`| int   | `0`     | 0–1   | `Levels` only             |
 | `shift`    | int   | `4`     | 0–8   | `Luma` only               |
 | `sawtooth` | int   | `0`     | 0–1   | `Luma` only               |
 | `gain`     | float | `1.0`   | >=0   | `Waveform` only           |
@@ -83,6 +84,7 @@ core.hist.Waveform(clip, gain=1.0, dynamic=1, zones=1)
 - `shift`: `0–8`; default `4` matches the legacy AviSynth behavior (`p << 4`)
 - `log`, `sawtooth`, `dynamic`, `zones`: `0`/`1` flags
 - `ticks`: vertical tick interval in pixels; `0` (default) disables ticks, any positive value draws a line every `ticks` px along the 0–255 axis
+- `rangebars`: `0`/`1` flag; `1` fills each band's out-of-limited-range columns with a solid distinction color (YUV only)
 
 #### Levels math
 
@@ -92,6 +94,7 @@ core.hist.Waveform(clip, gain=1.0, dynamic=1, zones=1)
   - or with `log2(h+1)/log2(max+1)`
 - Y/U/V get three stacked bands with color rulers
 - `ticks=N` overlays vertical grid lines every `N` px on top of the bars (off by default)
+- `rangebars=1` fills the columns outside limited range (luma 0–15 & 236–255, chroma 0–15 & 241–255) with solid distinction colors: Y `#4B1900`, U `#667300`↔`#03007A`, V `#006E4F`↔`#7F001B` (BT.709 limited-range YUV)
 - Float output is re-encoded into proper VS ranges
   - chroma `[-0.5, 0.5]`
   - limited luma `[16/256, 235/256]`
@@ -152,6 +155,7 @@ clip = core.hist.Classic(clip)                              # AviSynth-style ove
 clip = core.hist.Levels(clip, factor=80.0)                  # Y/U/V bars, 80% vertical scale
 clip = core.hist.Levels(clip, log=1)                        # FFmpeg-style logarithmic bars
 clip = core.hist.Levels(clip, ticks=32)                      # vertical grid every 32px
+clip = core.hist.Levels(clip, rangebars=1)                   # limited-range distinction bars
 clip = core.hist.Color(clip, log=1)                         # U/V density scatter, log mapped
 clip = core.hist.Color2(clip, log=1)                        # vectorscope wheel + log density
 clip = core.hist.Luma(clip, shift=4, sawtooth=1)            # frequency-domain luma, wrap

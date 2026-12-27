@@ -52,8 +52,11 @@ elif cpu == 'aarch64'
   endif
 endif
 
+# src/simd.c pulls in common.h -> VapourSynth4.h, so the core lib needs the
+# VapourSynth include path even though the per-level SIMD libs only use simd.h.
 core = static_library('hist_core', 'src/simd.c',
   include_directories: incs,
+  dependencies: [vapoursynth_dep],
   link_with: simd_libs,
   gnu_symbol_visibility: 'hidden')
 

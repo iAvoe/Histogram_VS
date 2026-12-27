@@ -13,6 +13,7 @@ typedef struct {
     double factor;
     int use_log;
     int ticks; /* vertical tick interval in pixels; 0 = off */
+    int rangebars; /* 0 = off, 1 = draw limited-range distinction bars */
     const HistKernels *k;
 } LevelsData;
 
@@ -26,6 +27,32 @@ static void draw_ticks(uint8_t *graph, int gstride, int height, int ticks) {
         uint8_t *row = graph + (size_t)y * (size_t)gstride;
         for (int x = 0; x < 256; x += ticks)
             row[x] = 128;
+    }
+}
+
+
+/* Fill a band's out-of-limited-range columns [x0, x1) over rows [y0, y1) with a
+   solid YUV distinction color (BT.709 limited-range 8-bit samples). Chroma planes
+   are subsampled by (subW, subH); nplanes < 2 skips them (gray input). */
+static void fill_rangebar(uint8_t *graph[3], const int gstride[3], int nplanes,
+                          int y0, int y1, int x0, int x1,
+                          int subW, int subH, int Yv, int Cbv, int Crv) {
+    for (int y = y0; y < y1; y++) {
+        uint8_t *row = graph[Y] + (size_t)y * (size_t)gstride[Y];
+        for (int x = x0; x < x1; x++)
+            row[x] = (uint8_t)Yv;
+    }
+    if (nplanes < 2)
+        return;
+    int cy0 = y0 >> subH, cy1 = y1 >> subH;
+    int cx0 = x0 >> subW, cx1 = x1 >> subW;
+    for (int y = cy0; y < cy1; y++) {
+        uint8_t *ur = graph[U] + (size_t)y * (size_t)gstride[U];
+        uint8_t *vr = graph[V] + (size_t)y * (size_t)gstride[V];
+        for (int x = cx0; x < cx1; x++) {
+            ur[x] = (uint8_t)Cbv;
+            vr[x] = (uint8_t)Crv;
+        }
     }
 }
 
@@ -65,7 +92,7 @@ static void scale_hist_column(int hist[256], int64_t total_pixels, double factor
 }
 
 
-static void drawYUV_u8(uint8_t *graph[3], const int gstride[3], const int src_width[3], const int src_height[3], const int dst_height[3], int hist[3][256], double factor, int use_log, int ticks, const VSVideoFormat *fi) {
+static void drawYUV_u8(uint8_t *graph[3], const int gstride[3], const int src_width[3], const int src_height[3], const int dst_height[3], int hist[3][256], double factor, int use_log, int ticks, int rangebars, const VSVideoFormat *fi) {
     int x, y;
     int col_h[256];
 
@@ -113,6 +140,17 @@ static void drawYUV_u8(uint8_t *graph[3], const int gstride[3], const int src_wi
         for (y = 64 + 1; y > h; y--)
             graph[Y][(size_t)y * (size_t)gstride[Y] + x] = 235;
         graph[Y][(size_t)h * (size_t)gstride[Y] + x] = 16;
+    }
+
+    /* Y-band limited-range distinction (luma only; works for gray too). */
+    if (rangebars) {
+        for (y = 0; y < 65; y++) {
+            uint8_t *row = graph[Y] + (size_t)y * (size_t)gstride[Y];
+            for (x = 0; x < 16; x++)
+                row[x] = 45;
+            for (x = 236; x < 256; x++)
+                row[x] = 45;
+        }
     }
 
     if (fi->colorFamily == cfGray)
@@ -175,10 +213,23 @@ static void drawYUV_u8(uint8_t *graph[3], const int gstride[3], const int src_wi
         for (; x < gw; x++)
             graph[V][(size_t)y * (size_t)gstride[V] + x] = 240 - 112 / 2;
     }
+
+    /* Limited-range distinction bars (YUV only; gray already returned above).
+       Luma limited 16-235, chroma limited 16-240. Colors are BT.709 limited-range
+       8-bit YUV samples: Y #4B1900, U #667300<->#03007A, V #006E4F<->#7F001B. */
+    if (rangebars) {
+        fill_rangebar(graph, gstride, fi->numPlanes, 0, 65, 0, 16, subW, subH, 45, 112, 151);
+        fill_rangebar(graph, gstride, fi->numPlanes, 0, 65, 236, 256, subW, subH, 45, 112, 151);
+        fill_rangebar(graph, gstride, fi->numPlanes, 80, 145, 0, 16, subW, subH, 105, 79, 127);
+        fill_rangebar(graph, gstride, fi->numPlanes, 80, 145, 241, 256, subW, subH, 24, 181, 124);
+        fill_rangebar(graph, gstride, fi->numPlanes, 160, 225, 0, 16, subW, subH, 88, 125, 81);
+        fill_rangebar(graph, gstride, fi->numPlanes, 160, 225, 241, 256, subW, subH, 41, 127, 183);
+    }
 }
 
 
-static void drawRGB_u8(uint8_t *graph[3], const int gstride[3], const int src_width[3], const int src_height[3], const int dst_height[3], int hist[3][256], double factor, int use_log, int ticks, const VSVideoFormat *fi) {
+static void drawRGB_u8(uint8_t *graph[3], const int gstride[3], const int src_width[3], const int src_height[3], const int dst_height[3], int hist[3][256], double factor, int use_log, int ticks, int rangebars, const VSVideoFormat *fi) {
+    (void)rangebars; /* limited-range distinction is YUV-only */
     int64_t total_pixels = (int64_t)src_width[0] * (int64_t)src_height[0];
     int col_h[256];
 
@@ -335,7 +386,7 @@ static const VSFrame *VS_CC levelsGetFrame(int n, int activationReason, void *in
             uint8_t *graph[3];
             for (int p = 0; p < fi->numPlanes; p++)
                 graph[p] = dstp[p] + src_width[p];
-            (fi->colorFamily == cfRGB ? drawRGB_u8 : drawYUV_u8)(graph, dst_stride, src_width, src_height, dst_height, hist, d->factor, d->use_log, d->ticks, fi);
+            (fi->colorFamily == cfRGB ? drawRGB_u8 : drawYUV_u8)(graph, dst_stride, src_width, src_height, dst_height, hist, d->factor, d->use_log, d->ticks, d->rangebars, fi);
         } else {
             /* Render into compact 8-bit scratch buffers, then scale up to target bit depth / float */
             uint8_t *graph[3] = { NULL, NULL, NULL };
@@ -359,7 +410,7 @@ static const VSFrame *VS_CC levelsGetFrame(int n, int activationReason, void *in
                 return NULL;
             }
 
-            (fi->colorFamily == cfRGB ? drawRGB_u8 : drawYUV_u8)(graph, gstride, src_width, src_height, dst_height, hist, d->factor, d->use_log, d->ticks, fi);
+            (fi->colorFamily == cfRGB ? drawRGB_u8 : drawYUV_u8)(graph, gstride, src_width, src_height, dst_height, hist, d->factor, d->use_log, d->ticks, d->rangebars, fi);
 
             for (int p = 0; p < fi->numPlanes; p++) {
                 int gw = gstride[p];
@@ -434,6 +485,10 @@ void VS_CC levelsCreate(const VSMap *in, VSMap *out, void *userData, VSCore *cor
         d.ticks = 0;
     if (d.ticks < 0)
         d.ticks = 0;
+
+    d.rangebars = (int)vsapi->mapGetInt(in, "rangebars", 0, &err);
+    if (err)
+        d.rangebars = 0;
 
     d.k = HistSelectKernels();
 
