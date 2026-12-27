@@ -17,17 +17,18 @@ HIST_FACTOR = 80.0    # Vertical scale factor for hist.Levels; if the bars overf
 # Compute the histogram in 444P10 so 420 chroma subsampling doesn't blur the colored scale marks of the Y/U/V graphs
 small_w = int(round(HIST_H * src.width / src.height))
 small_w = (small_w // 2) * 2
-small = core.resize.Bilinear(src, width=small_w, height=HIST_H, format=vs.YUV444P10)
+small = core.resize.Point(src, width=small_w, height=HIST_H, format=vs.YUV444P10)
 
 # hist.Levels output width = small_w + 256; the rightmost 256 px hold the Y/U/V histograms, stacked vertically
 hist_full = core.hist.Levels(small, factor=HIST_FACTOR)
 hist_crop = core.std.CropRel(hist_full, left=small_w, right=0, top=0, bottom=0)  # 256 x HIST_H
 
-# Scale the histogram area to the target size (Bilinear for width 256 -> 300 to avoid ringing)
-hist = core.resize.Bilinear(hist_crop, width=HIST_W, height=HIST_H, format=vs.YUV444P10)
+# Scale the histogram area to the target size (Point = nearest neighbor: keeps the
+# 1px bar edges / cap lines / dashed lines crisp; Bilinear smears them into soft gradients)
+hist = core.resize.Point(hist_crop, width=HIST_W, height=HIST_H, format=vs.YUV444P10)
 
 # ===== 2. Convert the source to 444P10 so all three planes are the same size for numpy blending =====
-base = core.resize.Bicubic(src, format=vs.YUV444P10)
+base = core.resize.Point(src, format=vs.YUV444P10)
 
 # ===== 3. Place the histogram at the top right of a full-size canvas =====
 left = base.width - HIST_W - MARGIN
@@ -61,8 +62,9 @@ def blend_hist(n, f):
 
 overlay444 = core.std.ModifyFrame(base, [base, hist_fullsize], blend_hist)
 
-# ===== 5. Convert back to the source format so A/B outputs match =====
-out = core.resize.Bicubic(overlay444, format=vs.YUV420P10)
+# ===== 5. Keep 444P10 for the output: no chroma subsampling, so the scope's colored
+#         scale marks stay sharp (B stays 444P10 even if the source is 420) =====
+out = overlay444
 
 src.set_output(0)   # A: source
 out.set_output(1)   # B: histogram overlaid at top right
