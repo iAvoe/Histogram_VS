@@ -12,8 +12,22 @@ typedef struct {
     VSVideoInfo vi;
     double factor;
     int use_log;
+    int ticks; /* vertical tick interval in pixels; 0 = off */
     const HistKernels *k;
 } LevelsData;
+
+
+/* Draw vertical tick lines at every `ticks` pixels across the 256px scope
+   column. Called after the histogram bars so ticks stay visible on top. */
+static void draw_ticks(uint8_t *graph, int gstride, int height, int ticks) {
+    if (ticks <= 0)
+        return;
+    for (int y = 0; y < height; y++) {
+        uint8_t *row = graph + (size_t)y * (size_t)gstride;
+        for (int x = 0; x < 256; x += ticks)
+            row[x] = 128;
+    }
+}
 
 
 static void scale_hist_column(int hist[256], int64_t total_pixels, double factor, int use_log, int out_h[256]) {
@@ -51,7 +65,7 @@ static void scale_hist_column(int hist[256], int64_t total_pixels, double factor
 }
 
 
-static void drawYUV_u8(uint8_t *graph[3], const int gstride[3], const int src_width[3], const int src_height[3], const int dst_height[3], int hist[3][256], double factor, int use_log, const VSVideoFormat *fi) {
+static void drawYUV_u8(uint8_t *graph[3], const int gstride[3], const int src_width[3], const int src_height[3], const int dst_height[3], int hist[3][256], double factor, int use_log, int ticks, const VSVideoFormat *fi) {
     int x, y;
     int col_h[256];
 
@@ -122,6 +136,8 @@ static void drawYUV_u8(uint8_t *graph[3], const int gstride[3], const int src_wi
         graph[Y][(size_t)h * (size_t)gstride[Y] + x] = 16;
     }
 
+    draw_ticks(graph[Y], gstride[Y], dst_height[Y], ticks);
+
     int subW = fi->subSamplingW;
     int subH = fi->subSamplingH;
     int gw = 256 >> subW;
@@ -162,7 +178,7 @@ static void drawYUV_u8(uint8_t *graph[3], const int gstride[3], const int src_wi
 }
 
 
-static void drawRGB_u8(uint8_t *graph[3], const int gstride[3], const int src_width[3], const int src_height[3], const int dst_height[3], int hist[3][256], double factor, int use_log, const VSVideoFormat *fi) {
+static void drawRGB_u8(uint8_t *graph[3], const int gstride[3], const int src_width[3], const int src_height[3], const int dst_height[3], int hist[3][256], double factor, int use_log, int ticks, const VSVideoFormat *fi) {
     int64_t total_pixels = (int64_t)src_width[0] * (int64_t)src_height[0];
     int col_h[256];
 
@@ -202,6 +218,9 @@ static void drawRGB_u8(uint8_t *graph[3], const int gstride[3], const int src_wi
                     graph[i][(size_t)y * (size_t)gstride[i] + x] = 255;
         }
     }
+
+    for (int plane = 0; plane < 3; plane++)
+        draw_ticks(graph[plane], gstride[plane], dst_height[plane], ticks);
 }
 
 
@@ -316,7 +335,7 @@ static const VSFrame *VS_CC levelsGetFrame(int n, int activationReason, void *in
             uint8_t *graph[3];
             for (int p = 0; p < fi->numPlanes; p++)
                 graph[p] = dstp[p] + src_width[p];
-            (fi->colorFamily == cfRGB ? drawRGB_u8 : drawYUV_u8)(graph, dst_stride, src_width, src_height, dst_height, hist, d->factor, d->use_log, fi);
+            (fi->colorFamily == cfRGB ? drawRGB_u8 : drawYUV_u8)(graph, dst_stride, src_width, src_height, dst_height, hist, d->factor, d->use_log, d->ticks, fi);
         } else {
             /* Render into compact 8-bit scratch buffers, then scale up to target bit depth / float */
             uint8_t *graph[3] = { NULL, NULL, NULL };
@@ -340,7 +359,7 @@ static const VSFrame *VS_CC levelsGetFrame(int n, int activationReason, void *in
                 return NULL;
             }
 
-            (fi->colorFamily == cfRGB ? drawRGB_u8 : drawYUV_u8)(graph, gstride, src_width, src_height, dst_height, hist, d->factor, d->use_log, fi);
+            (fi->colorFamily == cfRGB ? drawRGB_u8 : drawYUV_u8)(graph, gstride, src_width, src_height, dst_height, hist, d->factor, d->use_log, d->ticks, fi);
 
             for (int p = 0; p < fi->numPlanes; p++) {
                 int gw = gstride[p];
@@ -409,6 +428,12 @@ void VS_CC levelsCreate(const VSMap *in, VSMap *out, void *userData, VSCore *cor
     d.use_log = (int)vsapi->mapGetInt(in, "log", 0, &err);
     if (err)
         d.use_log = 0;
+
+    d.ticks = (int)vsapi->mapGetInt(in, "ticks", 0, &err);
+    if (err)
+        d.ticks = 0;
+    if (d.ticks < 0)
+        d.ticks = 0;
 
     d.k = HistSelectKernels();
 
