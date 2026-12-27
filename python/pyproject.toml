@@ -1,0 +1,20 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "vapoursynth-histogram"
+version = "2.5"
+description = "Histogram, levels, waveform and vectorscope filters for VapourSynth (API 4)"
+requires-python = ">=3.8"
+
+[tool.setuptools]
+packages = ["vapoursynth_histogram"]
+
+[tool.setuptools.package-data]
+# The platform binary is staged into bin/ by the build script before packing.
+vapoursynth_histogram = [
+  "bin/histogram.dll",
+  "bin/libhistogram.so",
+  "bin/libhistogram.dylib",
+]

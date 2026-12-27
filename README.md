@@ -210,7 +210,12 @@ Two suites:
 python -m unittest discover -s tests -v
 ```
 
-GitHub Actions builds and kernel-tests all five platforms, runs the plugin tests where a VapourSynth wheel exists, and packages zip artifacts; `v*` tags publish a release.
+GitHub Actions builds and kernel-tests all five platforms, runs the plugin tests where a VapourSynth wheel exists, and uploads per-platform artifacts; `v*` tags publish a release with per-platform zips and pip-installable wheels. A wheel bundles the plugin binary as package data:
+
+```bash
+pip install vapoursynth_histogram-<version>-py3-none-<platform>.whl
+python -c "import vapoursynth_histogram; vapoursynth_histogram.install()"  # copies the plugin into the vapoursynth package's plugins directory
+```
 
 ## File description
 
@@ -227,10 +232,11 @@ GitHub Actions builds and kernel-tests all five platforms, runs the plugin tests
 | `src/simd.h`, `src/simd.c`                                      | Kernel typedefs/dispatch tables, scalar reference loops, CPU detection and level selection                                     |
 | `src/simd_x86_sse2.c`, `src/simd_x86_avx2.c`, `src/simd_neon.c` | Per-ISA SIMD row kernels (SSE2-only intrinsics on x86 baseline; AVX2 gather for `lutMax`; NEON on AArch64)                     |
 | `CMakeLists.txt`, `meson.build`, `meson_options.txt`            | Build definitions (CMake, Meson)                                                                                               |
+| `python/`                                                      | pip wheel packaging: `pyproject.toml` + `vapoursynth_histogram` package bundling the platform binary (`install()` helper)    |
 | `Makefile.am`                                                   | Leftover upstream autotools definition, not usable standalone                                                                  |
 | `test/test_kernels.c`                                           | Kernel-vs-scalar bit-identity test for every SIMD level (host independent)                                                     |
 | `tests/test_hist.py`                                            | 31-case unittest suite against the installed VapourSynth core                                                                  |
-| `.github/workflows/build.yml`                                   | 5-platform CI matrix: build, kernel test, plugin test, zip artifacts, tagged releases                                          |
+| `.github/workflows/build.yml`                                   | 5-platform CI matrix: build, kernel test, plugin test, wheel + zip artifacts, tagged releases                                  |
 | `overlay_example.vpy`                                           | Demo script: resize + overlay a `Levels` scope onto a source clip (edit `SRC`)                                                 |
 | `vapoursynth-histogram-master/`                                 | Upstream reference copy, not part of the build                                                                                 |
 

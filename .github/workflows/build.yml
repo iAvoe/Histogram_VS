@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
     inputs:
       tag_name:
-        description: "Semantic version tag to create release for (e.g. v2.2). !Remember to bump version in meson.build and CMakeLists.txt!"
+        description: "Semantic version tag to create release for (e.g. v2.2). !Remember to bump version in meson.build, CMakeLists.txt and python/pyproject.toml!"
         required: true
         type: string
         default: "v2.2"
@@ -34,12 +34,17 @@ jobs:
         run: |
           meson_version=$(sed -n "s/^[[:space:]]*version[[:space:]]*:[[:space:]]*'\([^']*\)'.*/\1/p" meson.build | head -n1)
           cmake_version=$(sed -n 's/^project(vapoursynth-histogram VERSION \([^ ]*\).*/\1/p' CMakeLists.txt | head -n1)
+          pyproject_version=$(sed -n 's/^version = "\([^"]*\)"/\1/p' python/pyproject.toml | head -n1)
           if [ -z "$meson_version" ]; then
             echo "::error::Could not read version from meson.build"
             exit 1
           fi
           if [ "$cmake_version" != "$meson_version" ]; then
             echo "::error::CMakeLists.txt version '$cmake_version' does not match meson.build version '$meson_version'."
+            exit 1
+          fi
+          if [ "$pyproject_version" != "$meson_version" ]; then
+            echo "::error::python/pyproject.toml version '$pyproject_version' does not match meson.build version '$meson_version'."
             exit 1
           fi
 
@@ -59,7 +64,7 @@ jobs:
               exit 1
             fi
             if [ "${tag#v}" != "$meson_version" ]; then
-              echo "::error::Project version '$meson_version' does not match release tag '$tag'. Bump meson.build and CMakeLists.txt first."
+              echo "::error::Project version '$meson_version' does not match release tag '$tag'. Bump meson.build, CMakeLists.txt and python/pyproject.toml first."
               exit 1
             fi
           fi
@@ -188,23 +193,55 @@ jobs:
           ls -la "$plugindir"
           python -m unittest discover -s tests -v
 
-      - name: Package plugin binary
+      - name: Stage plugin files
         shell: bash
-        env:
-          VERSION: ${{ needs.prepare.outputs.version }}
         run: |
+          set -euo pipefail
           mkdir -p plugin
           for f in build/histogram.dll build/libhistogram.so build/libhistogram.dylib; do
             if [ -f "$f" ]; then cp "$f" plugin/; fi
           done
           cp README.md plugin/
           ls plugin
-          (cd plugin && python -m zipfile -c "../histogram-v${VERSION}-${{ matrix.platform }}.zip" *)
 
+      # Platform-tagged wheel carrying the binary as package data; users can
+      # pip install it and call vapoursynth_histogram.install() to drop the
+      # plugin into the vapoursynth package's plugins directory.
+      - name: Build wheel
+        shell: bash
+        run: |
+          set -euo pipefail
+          case "${{ matrix.platform }}" in
+            windows-x64)   whl_platform=win_amd64 ;;
+            windows-arm64) whl_platform=win_arm64 ;;
+            linux-x86_64)  whl_platform=manylinux_2_17_x86_64 ;;
+            linux-aarch64) whl_platform=manylinux_2_17_aarch64 ;;
+            macos-arm64)   whl_platform=macosx_11_0_arm64 ;;
+            *) echo "::error::unknown platform '${{ matrix.platform }}'"; exit 1 ;;
+          esac
+          bin=$(ls build/histogram.dll build/libhistogram.so build/libhistogram.dylib 2>/dev/null | head -n1 || true)
+          if [ -z "$bin" ]; then
+            echo "::error::no plugin binary found in build/"
+            exit 1
+          fi
+          mkdir -p python/vapoursynth_histogram/bin
+          cp "$bin" python/vapoursynth_histogram/bin/
+          python -m pip install --quiet setuptools
+          (cd python && python setup.py -q bdist_wheel -p "$whl_platform")
+          ls python/dist
+
+      # Raw files only: upload-artifact always wraps the artifact in its own
+      # zip, so shipping a pre-made zip here would download as zip-in-zip.
+      # Per-platform release zips are assembled in the release job instead.
       - uses: actions/upload-artifact@v7
         with:
           name: build-${{ matrix.platform }}
-          path: histogram-v${{ needs.prepare.outputs.version }}-${{ matrix.platform }}.zip
+          path: plugin/
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: wheel-${{ matrix.platform }}
+          path: python/dist/*.whl
 
   release:
     name: GitHub release
@@ -218,11 +255,31 @@ jobs:
         with:
           fetch-depth: 0
 
+      # Plugin files stay in per-platform directories (no merge: same-named
+      # files from different platforms would overwrite each other); wheels
+      # have unique names and are merged flat.
       - uses: actions/download-artifact@v8
         with:
           pattern: build-*
+          path: dist-plugins
+
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: wheel-*
           path: dist
           merge-multiple: true
+
+      - name: Assemble per-platform zips
+        env:
+          VERSION: ${{ needs.prepare.outputs.version }}
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          for d in dist-plugins/build-*; do
+            plat="${d#dist-plugins/build-}"
+            (cd "$d" && python3 -m zipfile -c "$PWD/../../dist/histogram-v${VERSION}-${plat}.zip" *)
+          done
+          ls -l dist
 
       - name: Prepare release notes (commit number, SHA, notes)
         env:
@@ -244,8 +301,21 @@ jobs:
           - macOS arm64: \`histogram-v$VERSION-macos-arm64.zip\`
 
           Each archive contains the plugin binary and \`README.md\`. Extract it and put the plugin into VapourSynth's \`plugins\` directory.
+
+          ### Python wheels
+          Or pip-install the wheel for your platform, which copies the plugin into the \`vapoursynth\` package's plugins directory:
+
+          \`\`\`bash
+          pip install vapoursynth_histogram-$VERSION-py3-none-<platform>.whl
+          python -c "import vapoursynth_histogram; vapoursynth_histogram.install()"
+          \`\`\`
+
+          - Windows x64: \`vapoursynth_histogram-$VERSION-py3-none-win_amd64.whl\`
+          - Windows arm64: \`vapoursynth_histogram-$VERSION-py3-none-win_arm64.whl\`
+          - Linux x86_64: \`vapoursynth_histogram-$VERSION-py3-none-manylinux_2_17_x86_64.whl\`
+          - Linux aarch64: \`vapoursynth_histogram-$VERSION-py3-none-manylinux_2_17_aarch64.whl\`
+          - macOS arm64: \`vapoursynth_histogram-$VERSION-py3-none-macosx_11_0_arm64.whl\`
           EOF
-          ls -l dist
 
       - name: Delete existing release (if any)
         env:
@@ -263,7 +333,7 @@ jobs:
           if ! git ls-remote --exit-code --tags origin "refs/tags/$TAG" >/dev/null 2>&1; then
             target_args=(--target "$GITHUB_SHA")
           fi
-          gh release create "$TAG" dist/*.zip \
+          gh release create "$TAG" dist/* \
             --title "vapoursynth-histogram v$VERSION" \
             --notes-file release-notes.md \
             "${target_args[@]}"

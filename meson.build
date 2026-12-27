@@ -1,5 +1,5 @@
 project('vapoursynth-histogram', 'c',
-  version: '2.4',
+  version: '2.5',
   default_options: ['buildtype=release', 'b_ndebug=if-release', 'c_std=c99', 'warning_level=2'],
   meson_version: '>=0.60.0'
 )
