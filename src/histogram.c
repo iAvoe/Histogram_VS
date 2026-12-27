@@ -11,7 +11,7 @@ void VS_CC waveformCreate(const VSMap *in, VSMap *out, void *userData, VSCore *c
 VS_EXTERNAL_API(void) VapourSynthPluginInit2(VSPlugin *plugin, const VSPLUGINAPI *vspapi) {
     vspapi->configPlugin("com.nodame.histogram", "hist", "VapourSynth Histogram Plugin", VS_MAKE_VERSION(2, 2), VAPOURSYNTH_API_VERSION, 0, plugin);
     vspapi->registerFunction("Classic", "clip:vnode;", "clip:vnode;", classicCreate, NULL, plugin);
-    vspapi->registerFunction("Levels", "clip:vnode;factor:float:opt;log:int:opt;ticks:int:opt;rangebars:int:opt;", "clip:vnode;", levelsCreate, NULL, plugin);
+    vspapi->registerFunction("Levels", "clip:vnode;factor:float:opt;log:int:opt;ticks:int:opt;rangebars:int:opt;scale:int:opt;", "clip:vnode;", levelsCreate, NULL, plugin);
     vspapi->registerFunction("Color", "clip:vnode;log:int:opt;", "clip:vnode;", colorCreate, NULL, plugin);
     vspapi->registerFunction("Color2", "clip:vnode;log:int:opt;", "clip:vnode;", color2Create, NULL, plugin);
     vspapi->registerFunction("Luma", "clip:vnode;shift:int:opt;sawtooth:int:opt;", "clip:vnode;", lumaCreate, NULL, plugin);

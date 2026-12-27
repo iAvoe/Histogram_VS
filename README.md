@@ -20,7 +20,7 @@ This project is built on top of [dubhatervapoursynth/vapoursynth-histogram](http
 
 ```python
 core.hist.Classic(clip)
-core.hist.Levels(clip, factor=100.0, log=0, ticks=0, rangebars=0)
+core.hist.Levels(clip, factor=100.0, log=0, ticks=0, rangebars=0, scale=1)
 core.hist.Color(clip, log=0)
 core.hist.Color2(clip, log=0)
 core.hist.Luma(clip, shift=4, sawtooth=0)
@@ -32,8 +32,9 @@ core.hist.Waveform(clip, gain=1.0, dynamic=1, zones=1)
 | `clip`     | —     | —       | —     | —                         |
 | `factor`   | float | `100.0` | 0–100 | `Levels` only             |
 | `log`      | int   | `0`     | 0–1   | `Levels`/`Color`/`Color2` |
-| `ticks`    | int   | `0`     | >=0   | `Levels` only             |
+| `ticks`    | int   | `0`     | 0–255 | `Levels` only             |
 | `rangebars`| int   | `0`     | 0–1   | `Levels` only             |
+| `scale`    | int   | `1`     | 1–8   | `Levels` only             |
 | `shift`    | int   | `4`     | 0–8   | `Luma` only               |
 | `sawtooth` | int   | `0`     | 0–1   | `Luma` only               |
 | `gain`     | float | `1.0`   | >=0   | `Waveform` only           |
@@ -70,6 +71,7 @@ core.hist.Waveform(clip, gain=1.0, dynamic=1, zones=1)
 
 `Levels`/`Color`/`Color2`
 - add 256px of width and force a minimum height of 256
+- `Levels` only: `scale=N` magnifies the scope by an integer factor — width becomes `+256*N`, minimum height `256*N` (default `1` keeps the 256px scope)
 
 `Luma`
 - keeps the input size and outputs gray at the input bit depth (float input renders to 8-bit gray)
@@ -83,8 +85,9 @@ core.hist.Waveform(clip, gain=1.0, dynamic=1, zones=1)
 - `gain`: `>= 0`, NaN rejected; `0` renders a flat background
 - `shift`: `0–8`; default `4` matches the legacy AviSynth behavior (`p << 4`)
 - `log`, `sawtooth`, `dynamic`, `zones`: `0`/`1` flags
-- `ticks`: vertical tick interval in pixels; `0` (default) disables ticks, any positive value draws a line every `ticks` px along the 0–255 axis
+- `ticks`: number of interior grid lines; `N` lines split the 0–255 axis into `N+1` equal parts (e.g. `3` → lines at 64/128/192). Lines are dashed. `0` (default) disables them. Clamped to `0–255`.
 - `rangebars`: `0`/`1` flag; `1` fills each band's out-of-limited-range columns with a solid distinction color (YUV only)
+- `scale`: integer scope magnification `1–8` (nearest-neighbour); `1` (default) keeps the native 256px scope
 
 #### Levels math
 
@@ -93,7 +96,8 @@ core.hist.Waveform(clip, gain=1.0, dynamic=1, zones=1)
 - Values are clamped to `pixels * factor / 100`, then scaled into a 64px band linearly
   - or with `log2(h+1)/log2(max+1)`
 - Y/U/V get three stacked bands with color rulers
-- `ticks=N` overlays vertical grid lines every `N` px on top of the bars (off by default)
+- `ticks=N` overlays `N` dashed grid lines splitting the axis into `N+1` equal parts (off by default)
+- `scale=N` magnifies the whole scope by an integer factor for a larger, higher-resolution graph (nearest-neighbour; off/`1` by default)
 - `rangebars=1` fills the columns outside limited range (luma 0–15 & 236–255, chroma 0–15 & 241–255) with solid distinction colors: Y `#4B1900`, U `#667300`↔`#03007A`, V `#006E4F`↔`#7F001B` (BT.709 limited-range YUV)
 - Float output is re-encoded into proper VS ranges
   - chroma `[-0.5, 0.5]`
@@ -154,8 +158,9 @@ clip = core.lsmas.LWLibavSource(r"input.mkv")
 clip = core.hist.Classic(clip)                              # AviSynth-style overlay strip
 clip = core.hist.Levels(clip, factor=80.0)                  # Y/U/V bars, 80% vertical scale
 clip = core.hist.Levels(clip, log=1)                        # FFmpeg-style logarithmic bars
-clip = core.hist.Levels(clip, ticks=32)                      # vertical grid every 32px
+clip = core.hist.Levels(clip, ticks=3)                       # 3 dashed grid lines (4 equal parts)
 clip = core.hist.Levels(clip, rangebars=1)                   # limited-range distinction bars
+clip = core.hist.Levels(clip, ticks=4, scale=4)              # larger scope, 4 divisions
 clip = core.hist.Color(clip, log=1)                         # U/V density scatter, log mapped
 clip = core.hist.Color2(clip, log=1)                        # vectorscope wheel + log density
 clip = core.hist.Luma(clip, shift=4, sawtooth=1)            # frequency-domain luma, wrap

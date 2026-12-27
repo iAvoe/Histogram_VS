@@ -12,21 +12,26 @@ typedef struct {
     VSVideoInfo vi;
     double factor;
     int use_log;
-    int ticks; /* vertical tick interval in pixels; 0 = off */
+    int ticks; /* number of interior grid lines; N lines => N+1 equal divisions; 0 = off */
     int rangebars; /* 0 = off, 1 = draw limited-range distinction bars */
+    int scale; /* integer scope magnification (1/2/4/8); scope rendered at 256 then replicated */
     const HistKernels *k;
 } LevelsData;
 
 
-/* Draw vertical tick lines at every `ticks` pixels across the 256px scope
-   column. Called after the histogram bars so ticks stay visible on top. */
+/* Draw interior grid lines: `ticks` lines split the 256px axis into ticks+1 equal
+   parts, at x = round(256*k/(ticks+1)) for k=1..ticks. Lines are dashed (2 on /
+   2 off) to match the midline rhythm, and drawn over the bars so they stay visible. */
 static void draw_ticks(uint8_t *graph, int gstride, int height, int ticks) {
     if (ticks <= 0)
         return;
+    int n = ticks + 1;
     for (int y = 0; y < height; y++) {
+        if ((y & 3) <= 1) /* dash gap */
+            continue;
         uint8_t *row = graph + (size_t)y * (size_t)gstride;
-        for (int x = 0; x < 256; x += ticks)
-            row[x] = 128;
+        for (int k = 1; k <= ticks; k++)
+            row[(256 * k) / n] = 128;
     }
 }
 
@@ -283,8 +288,10 @@ static const VSFrame *VS_CC levelsGetFrame(int n, int activationReason, void *in
     } else if (activationReason == arAllFramesReady) {
         const VSFrame *src = vsapi->getFrameFilter(n, d->node, frameCtx);
         const VSVideoFormat *fi = &d->vi.format;
-        int height = MAX(256, vsapi->getFrameHeight(src, 0));
-        int width = vsapi->getFrameWidth(src, 0) + 256;
+        int scale = d->scale;
+        int scope_w = 256 * scale;
+        int height = MAX(scope_w, vsapi->getFrameHeight(src, 0));
+        int width = vsapi->getFrameWidth(src, 0) + scope_w;
 
         VSFrame *dst = vsapi->newVideoFrame(fi, width, height, src, core);
 
@@ -382,65 +389,74 @@ static const VSFrame *VS_CC levelsGetFrame(int n, int activationReason, void *in
         }
         free(bins);
 
-        if (fi->sampleType == stInteger && fi->bitsPerSample == 8) {
-            uint8_t *graph[3];
+        /* Render the scope at native 256 resolution into compact 8-bit scratch
+           buffers, then magnify by `scale` (nearest-neighbour replication) while
+           encoding to the target bit depth / float range. */
+        uint8_t *graph[3] = { NULL, NULL, NULL };
+        int gstride[3] = { 0, 0, 0 };
+        int ok = 1;
+
+        for (int p = 0; p < fi->numPlanes; p++) {
+            int gw = (fi->colorFamily == cfYUV && p > 0) ? (256 >> fi->subSamplingW) : 256;
+            gstride[p] = gw;
+            graph[p] = (uint8_t *)malloc((size_t)gw * (size_t)dst_height[p]);
+            if (!graph[p])
+                ok = 0;
+        }
+
+        if (!ok) {
             for (int p = 0; p < fi->numPlanes; p++)
-                graph[p] = dstp[p] + src_width[p];
-            (fi->colorFamily == cfRGB ? drawRGB_u8 : drawYUV_u8)(graph, dst_stride, src_width, src_height, dst_height, hist, d->factor, d->use_log, d->ticks, d->rangebars, fi);
-        } else {
-            /* Render into compact 8-bit scratch buffers, then scale up to target bit depth / float */
-            uint8_t *graph[3] = { NULL, NULL, NULL };
-            int gstride[3] = { 0, 0, 0 };
-            int ok = 1;
+                free(graph[p]);
+            vsapi->setFilterError("Levels: out of memory", frameCtx);
+            vsapi->freeFrame(dst);
+            vsapi->freeFrame(src);
+            return NULL;
+        }
 
-            for (int p = 0; p < fi->numPlanes; p++) {
-                int gw = (fi->colorFamily == cfYUV && p > 0) ? (256 >> fi->subSamplingW) : 256;
-                gstride[p] = gw;
-                graph[p] = (uint8_t *)malloc((size_t)gw * (size_t)dst_height[p]);
-                if (!graph[p])
-                    ok = 0;
-            }
+        (fi->colorFamily == cfRGB ? drawRGB_u8 : drawYUV_u8)(graph, gstride, src_width, src_height, dst_height, hist, d->factor, d->use_log, d->ticks, d->rangebars, fi);
 
-            if (!ok) {
-                for (int p = 0; p < fi->numPlanes; p++)
-                    free(graph[p]);
-                vsapi->setFilterError("Levels: out of memory", frameCtx);
-                vsapi->freeFrame(dst);
-                vsapi->freeFrame(src);
-                return NULL;
-            }
-
-            (fi->colorFamily == cfRGB ? drawRGB_u8 : drawYUV_u8)(graph, gstride, src_width, src_height, dst_height, hist, d->factor, d->use_log, d->ticks, d->rangebars, fi);
-
-            for (int p = 0; p < fi->numPlanes; p++) {
-                int gw = gstride[p];
-                int is_chroma = (fi->colorFamily == cfYUV && p > 0);
-                if (fi->sampleType == stInteger) {
-                    int bps = fi->bitsPerSample;
-                    for (int y = 0; y < dst_height[p]; y++) {
-                        const uint8_t *grow = graph[p] + (size_t)y * (size_t)gw;
-                        uint16_t *drow = (uint16_t *)(dstp[p] + (size_t)y * (size_t)dst_stride[p]) + src_width[p];
-                        for (int x = 0; x < gw; x++)
-                            drow[x] = scale_u8_to_bps(grow[x], bps);
-                    }
-                } else {
-                    /* Re-encode into proper float ranges:
-                       chroma: [-0.5, 0.5]; luma limited: [16/256, 235/256]; luma full: [0, 1] */
-                    float mul = is_chroma ? (1.0f / 256.0f)
-                              : (is_limited ? (219.0f / 255.0f) / 256.0f : 1.0f / 255.0f);
-                    float add = is_chroma ? (-128.0f / 256.0f)
-                              : (is_limited ? 16.0f / 256.0f : 0.0f);
-                    for (int y = 0; y < dst_height[p]; y++) {
-                        const uint8_t *grow = graph[p] + (size_t)y * (size_t)gw;
-                        float *drow = (float *)(dstp[p] + (size_t)y * (size_t)dst_stride[p]) + src_width[p];
-                        int done = 0;
-                        if (d->k->u8AffineRow)
-                            done = d->k->u8AffineRow(grow, drow, gw, mul, add);
-                        HistU8AffineRowScalar(grow + done, drow + done, gw - done, mul, add);
+        for (int p = 0; p < fi->numPlanes; p++) {
+            int gw = gstride[p];
+            int is_chroma = (fi->colorFamily == cfYUV && p > 0);
+            if (fi->sampleType == stInteger && fi->bitsPerSample == 8) {
+                for (int y = 0; y < dst_height[p]; y++) {
+                    const uint8_t *grow = graph[p] + (size_t)y * (size_t)gw;
+                    uint8_t *drow = dstp[p] + (size_t)y * (size_t)dst_stride[p] + src_width[p];
+                    for (int sx = 0; sx < gw; sx++) {
+                        uint8_t v = grow[sx];
+                        for (int j = 0; j < scale; j++)
+                            drow[sx * scale + j] = v;
                     }
                 }
-                free(graph[p]);
+            } else if (fi->sampleType == stInteger) {
+                int bps = fi->bitsPerSample;
+                for (int y = 0; y < dst_height[p]; y++) {
+                    const uint8_t *grow = graph[p] + (size_t)y * (size_t)gw;
+                    uint16_t *drow = (uint16_t *)(dstp[p] + (size_t)y * (size_t)dst_stride[p]) + src_width[p];
+                    for (int sx = 0; sx < gw; sx++) {
+                        uint16_t v = scale_u8_to_bps(grow[sx], bps);
+                        for (int j = 0; j < scale; j++)
+                            drow[sx * scale + j] = v;
+                    }
+                }
+            } else {
+                /* Re-encode into proper float ranges:
+                   chroma: [-0.5, 0.5]; luma limited: [16/256, 235/256]; luma full: [0, 1] */
+                float mul = is_chroma ? (1.0f / 256.0f)
+                          : (is_limited ? (219.0f / 255.0f) / 256.0f : 1.0f / 255.0f);
+                float add = is_chroma ? (-128.0f / 256.0f)
+                          : (is_limited ? 16.0f / 256.0f : 0.0f);
+                for (int y = 0; y < dst_height[p]; y++) {
+                    const uint8_t *grow = graph[p] + (size_t)y * (size_t)gw;
+                    float *drow = (float *)(dstp[p] + (size_t)y * (size_t)dst_stride[p]) + src_width[p];
+                    for (int sx = 0; sx < gw; sx++) {
+                        float v = (float)grow[sx] * mul + add;
+                        for (int j = 0; j < scale; j++)
+                            drow[sx * scale + j] = v;
+                    }
+                }
             }
+            free(graph[p]);
         }
 
         vsapi->freeFrame(src);
@@ -490,6 +506,14 @@ void VS_CC levelsCreate(const VSMap *in, VSMap *out, void *userData, VSCore *cor
     if (err)
         d.rangebars = 0;
 
+    d.scale = (int)vsapi->mapGetInt(in, "scale", 0, &err);
+    if (err)
+        d.scale = 1;
+    if (d.scale < 1)
+        d.scale = 1;
+    if (d.scale > 8)
+        d.scale = 8;
+
     d.k = HistSelectKernels();
 
     int ok_fmt = vsh_isConstantVideoFormat(&d.vi) && (
@@ -503,9 +527,9 @@ void VS_CC levelsCreate(const VSMap *in, VSMap *out, void *userData, VSCore *cor
     }
 
     if (d.vi.width)
-        d.vi.width += 256;
+        d.vi.width += 256 * d.scale;
     if (d.vi.height)
-        d.vi.height = MAX(256, d.vi.height);
+        d.vi.height = MAX(256 * d.scale, d.vi.height);
 
     data = (LevelsData *)malloc(sizeof(d));
     if (!data) {
